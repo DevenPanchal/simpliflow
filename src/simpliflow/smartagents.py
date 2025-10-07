@@ -7,6 +7,7 @@ import importlib.util
 import sys
 import func
 import os
+from litellm import completion
 
 
 from openai import OpenAI
@@ -19,126 +20,12 @@ class Agent:
         self.name = name
 
     # Function that takes a user question as input and returns the chatbot's response
-    def get_response(
-        self, question, vendor, modelname, creativity, diversity, maxtokens
-    ):
-
-      
-        # If the values are None, then use the default values
-        if vendor is None:
-            vendor = "OpenAI"
-
-        if modelname is None:
-            modelname = "gpt-4o"
-
-        if creativity is None:
-            creativity = 0.7
-
-        if diversity is None:
-            diversity = 0.95
-
-        if maxtokens is None:
-            maxtokens = 2000
-
-        if vendor == "OpenAI":
-
-            
-
-            client = OpenAI()
-
-            completion = client.chat.completions.create(
-                model=modelname,
-                messages=self.messages,
-                temperature=creativity,
-                top_p=diversity,
-                max_tokens=maxtokens,  # max_tokens will is deprecated by OpenAI. It will be removed/replaced in future versions.
-            )
-
-            output = completion.choices[0].message.content
-
-            return output
-
-        if vendor == "Anthropic":
-
-            
-
-            client = anthropic.Anthropic()
-
-            # extract system message from the first message
-
-            message = client.messages.create(
-                model=modelname,
-                max_tokens=maxtokens,
-                temperature=creativity,
-                system=self.messages[0][
-                    "content"
-                ],  # first message of our list is system message
-                messages=self.messages[1:],  # rest of the messages are user messages,
-                top_p=diversity,
-            )
-
-            output = message.content[0].text
-            return output
-        
-        if vendor == "Cohere":
-            
-            
-
-            # Import the API key from the environment variables
-            api_key = os.getenv('COHERE_API_KEY')
-
-            co = cohere.ClientV2(api_key)
-
-    
-            output = co.chat(
-                model=modelname,
-                messages=self.messages,
-                max_tokens=maxtokens,
-                temperature=creativity,
-                p = diversity
-
-            )
-           
-            return output.dict()['message']['content'][0]['text']
-        
-        
-        if vendor == "DeepSeek":
-
-            
-            client = OpenAI(api_key=os.getenv('DEEPSEEK_API_KEY'), base_url="https://api.deepseek.com")
-
-            response = client.chat.completions.create(
-                model=modelname,
-                messages=self.messages,
-                temperature=creativity,
-                top_p=diversity,
-                max_tokens=maxtokens,  # max_tokens will is deprecated by OpenAI. It will be removed/replaced in future versions.
-        
-            )
-
-            output = response.choices[0].message.content
-            return output
-        
-        if vendor == "Google":
-      
-            client = OpenAI(api_key=os.getenv('GEMINI_API_KEY'), base_url="https://generativelanguage.googleapis.com/v1beta/openai/")
-
-            response = client.chat.completions.create(
-            model=modelname,
-            messages=self.messages,
-            temperature=creativity,
-            top_p=diversity,
-            max_tokens=maxtokens,  # max_tokens will is deprecated by OpenAI. It will be removed/replaced in future versions.
-        
-        )   
-            output = response.choices[0].message.content
-            return output
+    def get_response(self, model, creativity, diversity, max_tokens):
+        output = completion(model=model, messages=self.messages , temperature=creativity, max_tokens=max_tokens, top_p= diversity, drop_params=True)['choices'][0]['message']['content']
+        return output
 
 
-
-def call_agents(
-    agentsfile, dynamic_input, vendor, modelname, creativity, diversity, maxtokens
-):
+def call_agents(agentsfile, dynamic_input, model, creativity, diversity, max_tokens):
 
     resultofpreviousagent = None
     interactions = []  # Holds all Interactions in the chain.
@@ -184,9 +71,7 @@ def call_agents(
             agent_instance.messages.append({"role": "user", "content": question})
 
             # make the call
-            resultofagent = agent_instance.get_response(
-                question, vendor, modelname, creativity, diversity, maxtokens
-            )
+            resultofagent = agent_instance.get_response(model, creativity, diversity, max_tokens)
 
             # log responses, results to agent_instance.messages, interactions and resultofpreviousagent
             resultofpreviousagent = resultofagent
@@ -262,3 +147,5 @@ def call_agents(
         json.dump(interactions, f, indent=4)
 
     return resultofpreviousagent, interactions
+
+
