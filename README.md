@@ -1,5 +1,4 @@
-# simpliflow
-
+# <img src="/assets/images/Picture2.png" alt="logo" style="height: 100px; width:100px;"/> simpliflow
 [![PyPI downloads](https://img.shields.io/pypi/dm/your-package-name.svg)](https://pypi.org/project/simpliflow/)
 
 ### simpliflow: An Open Source Modular Framework for Generative AI Agentic Workflow Orchestration 
