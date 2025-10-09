@@ -18,6 +18,8 @@ class Agent:
     def __init__(self, name):
         self.messages = []
         self.name = name
+        self.approval = "no"
+        self.response_feedback = ""
 
     # Function that takes a user question as input and returns the chatbot's response
     def get_response(self, model, creativity, diversity, max_tokens):
@@ -29,6 +31,7 @@ def call_agents(agentsfile, dynamic_input, model, creativity, diversity, max_tok
 
     resultofpreviousagent = None
     interactions = []  # Holds all Interactions in the chain.
+    original_question= None
 
     with open(agentsfile) as f:
         data = json.load(f)
@@ -52,28 +55,58 @@ def call_agents(agentsfile, dynamic_input, model, creativity, diversity, max_tok
                         + "- The input is : "
                         + dynamic_input
                     )
-                # question = 'Do the task given to you.'
-                # question = data['input']
+             
             else:
                 question = (
                     agent["what_should_agent_do"]
                     + "---"
-                    + resultofpreviousagent
+                    + str(resultofpreviousagent)
                     + "---"
                 )
 
-                # question = resultofpreviousagent
 
-            # log startup messages for the agent to agent_instance.messages,  interactions
+            # log messages for the agent to agent_instance.messages,  interactions
             agent_instance.messages = [
                 {"role": "system", "content": "You are a " + agent["role_of_agent"]}
             ]
             agent_instance.messages.append({"role": "user", "content": question})
-
+        
+           
             # make the call
             resultofagent = agent_instance.get_response(model, creativity, diversity, max_tokens)
+       
+            original_question = question
+            # Add HITL to response if specified
+            if agent["require_human_approval_of_response"] == "True":
 
-            # log responses, results to agent_instance.messages, interactions and resultofpreviousagent
+                while agent_instance.approval.lower() != "yes":
+
+                    print("-------- Human-In-The-Loop (HITL) Approval is Required for Agent: ", agent["name_of_agent"],"-------- ")
+                    print("Agent's Current Response:\n", str(resultofagent), end="\n\n")
+
+                    agent_instance.approval = input("Do you approve this response? (yes/no): ")
+                    
+                    if agent_instance.approval.lower() == "yes":
+                        print("Response approved. Continuing...\n")
+                        break
+                    elif agent_instance.approval.lower() == "no":
+                        agent_instance.response_feedback = input("What is wrong with the response? ")
+                    # incorporate feedback into the refiring of the agent. 
+                        question =  question + ". If you respond like this  - ''' "+ str(resultofagent)+ " ''',  Then my feedback would be ''' "+ agent_instance.response_feedback + " ''' "
+                        # remove the last user message and add the new one with feedback
+                      
+                        #agent_instance.messages = agent_instance.messages[:-1]
+                        agent_instance.messages.append({"role": "user", "content": question})
+                        
+                        # refire the agent
+                        resultofagent = agent_instance.get_response(model, creativity, diversity, max_tokens)
+                        continue
+                    elif agent_instance.approval.lower() != "yes":
+                        print("Invalid input.\n")
+                        continue
+
+  
+            # log the approved/finalized responses, results to agent_instance.messages, interactions and resultofpreviousagent
             resultofpreviousagent = resultofagent
             agent_instance.messages.append({"role": "system", "content": resultofagent})
 
@@ -81,50 +114,29 @@ def call_agents(agentsfile, dynamic_input, model, creativity, diversity, max_tok
                 {
                     "entity": "agent",
                     "name": agent["name_of_agent"],
-                    "input": question,
+                    "input": original_question,
+                    "feedback_augmented_input": question,
                     "output": resultofagent,
                 }
             )
 
             # print messages
-            print(
-                "################################# Agent Name:",
-                agent["name_of_agent"],
-                "#################################",
-            )
-            # logging.debug('################################# Agent Name:', agent['name_of_agent'], '#################################')
+            print( "################################# Agent Name:",agent["name_of_agent"],"#################################",)
             print(resultofagent, end="\n\n")
-            # logging.debug(resultofagent)
+  
 
             # if postprocessor_function is not None, call the function with the result of the agent
             if agent["postprocessor_function"] != "None":
-
                 postprocessor_function = agent["postprocessor_function"]
-                """
-                print (globals())
-            
                 
-                fullnamepostprocessor_function = 'func.'+ postprocessor_function
-
-                # call the function dynamically using the function name
-                postprocessor_function_obj = globals()[fullnamepostprocessor_function]
-                resultoffunction = postprocessor_function_obj(resultofpreviousagent)
-                """
-
                 r = getattr(func, postprocessor_function)
                 resultoffunction = r(resultofpreviousagent)
 
                 # store the modified result in resultofpreviousagent
                 resultofpreviousagent = resultoffunction
-                print(
-                    "################################# Postprocessor Function:",
-                    postprocessor_function,
-                    "#################################",
-                )
-                # logging.debug('################################# Postprocessor Function:', postprocessor_function, '#################################')
+                print("################################# Postprocessor Function:",postprocessor_function,"#################################")
                 print(resultofpreviousagent, end="\n\n")
-                # logging.debug(resultofpreviousagent)
-
+                
                 # also store the result of function in interactions
                 interactions.append(
                     {
