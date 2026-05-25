@@ -7,6 +7,7 @@ import importlib.util
 import sys
 import func
 import os
+from collections import deque
 from litellm import completion
 
 
@@ -35,8 +36,51 @@ def call_agents(agentsfile, dynamic_input, model, creativity, diversity, max_tok
 
     with open(agentsfile) as f:
         data = json.load(f)
-        # continue extracting agents from the JSON file until next_agent is not found
-        for agent in data["agents"]:
+        agents = data["agents"]
+
+        # Build a DAG from explicit dependencies (depends_on) if provided.
+        # Backward compatibility: if no dependencies are provided at all,
+        # preserve original linear ordering based on the JSON list.
+        has_explicit_dependencies = any("depends_on" in agent for agent in agents)
+        name_to_agent = {agent["name_of_agent"]: agent for agent in agents}
+
+        if has_explicit_dependencies:
+            adjacency_list = {agent["name_of_agent"]: [] for agent in agents}
+            in_degree = {agent["name_of_agent"]: 0 for agent in agents}
+
+            for agent in agents:
+                deps = agent.get("depends_on", [])
+                if not isinstance(deps, list):
+                    raise ValueError(
+                        f"depends_on for agent '{agent['name_of_agent']}' must be a list."
+                    )
+                for dep in deps:
+                    if dep not in name_to_agent:
+                        raise ValueError(
+                            f"Agent '{agent['name_of_agent']}' depends on unknown agent '{dep}'."
+                        )
+                    adjacency_list[dep].append(agent["name_of_agent"])
+                    in_degree[agent["name_of_agent"]] += 1
+
+            queue = deque([name for name, degree in in_degree.items() if degree == 0])
+            ordered_agents = []
+
+            while queue:
+                current = queue.popleft()
+                ordered_agents.append(name_to_agent[current])
+                for child in adjacency_list[current]:
+                    in_degree[child] -= 1
+                    if in_degree[child] == 0:
+                        queue.append(child)
+
+            if len(ordered_agents) != len(agents):
+                raise ValueError("Cycle detected in workflow DAG. Please remove circular dependencies.")
+        else:
+            ordered_agents = agents
+
+        agent_outputs = {}
+
+        for agent in ordered_agents:
 
             # head and next is also not used
 
@@ -44,8 +88,26 @@ def call_agents(agentsfile, dynamic_input, model, creativity, diversity, max_tok
             # name not used currently, but just passed to the instance
             agent_instance = Agent(agent["name_of_agent"])
 
-            # if the agent is the first agent in the chain, the question is the input  else the question is the result of the previous agent
-            if agent["head"] == "True":
+            dependencies = agent.get("depends_on", []) if has_explicit_dependencies else []
+
+            # If DAG dependencies are defined, compose the prompt from dependency outputs.
+            # Otherwise preserve the original linear/head behavior.
+            if has_explicit_dependencies:
+                question = agent["what_should_agent_do"]
+
+                if dynamic_input is not None:
+                    question = (
+                        question
+                        + "- The input is : "
+                        + dynamic_input
+                    )
+
+                if dependencies:
+                    dependency_context = "\n".join(
+                        [f"Output from {dep}: {agent_outputs.get(dep, '')}" for dep in dependencies]
+                    )
+                    question = question + "\n\nUse these upstream outputs:\n" + dependency_context
+            elif agent["head"] == "True":
                 question = agent["what_should_agent_do"]
 
                 # if dynamic_input is not None, append it to the question, so it is passed to the agent
@@ -108,6 +170,7 @@ def call_agents(agentsfile, dynamic_input, model, creativity, diversity, max_tok
   
             # log the approved/finalized responses, results to agent_instance.messages, interactions and resultofpreviousagent
             resultofpreviousagent = resultofagent
+            agent_outputs[agent["name_of_agent"]] = resultofagent
             agent_instance.messages.append({"role": "system", "content": resultofagent})
 
             interactions.append(
@@ -159,5 +222,4 @@ def call_agents(agentsfile, dynamic_input, model, creativity, diversity, max_tok
         json.dump(interactions, f, indent=4)
 
     return resultofpreviousagent, interactions
-
 

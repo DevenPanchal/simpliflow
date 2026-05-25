@@ -1,7 +1,7 @@
 # <img src="https://raw.githubusercontent.com/DevenPanchal/simpliflow/main/assets/images/Picture2.png" alt="logo" style="height: 40px; width:40px;"/> simpliflow
 [![PyPI downloads](https://img.shields.io/pypi/dm/your-package-name.svg)](https://pypi.org/project/simpliflow/)
 
-### simpliflow: An Open Source Modular Framework for Generative AI Agentic Workflow Orchestration 
+### simpliflow: An Open Source Modular Framework for DAG-based Generative AI Agentic Workflow Orchestration 
 ***(Start Creating and Deploying Gen AI (LLM) agents and Agentic workflows in seconds – as easy as 1-2-3!)***
 
 
